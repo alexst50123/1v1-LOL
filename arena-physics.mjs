@@ -58,12 +58,28 @@ export function localPoint(piece, x, z) {
   const dx = x - cx, dz = z - cz;
   return [[dx, dz], [dz, -dx], [-dx, -dz], [-dz, dx]][piece.turn];
 }
-
+// Editar: com IGNORE_HOLES ligado, os buracos contam como sólidos (para os poderes voltar a fechar).
+let IGNORE_HOLES = false;
+export function traceEdit(origin, vector, pieces, maxDistance = 8) {
+  IGNORE_HOLES = true;
+  try { return trace(origin, vector, pieces, [], maxDistance); } finally { IGNORE_HOLES = false; }
+}
+// Qual dos 9 quadrados da peça está num ponto. Parede: linha 0 = em baixo. Outras: grelha vista de cima.
+export function tileAt(piece, point) {
+  const [x, y, z] = point, third = TILE / 3;
+  if (piece.type === 'wall') {
+    const along = piece.turn === 0 ? x : z, start = (piece.turn === 0 ? piece.col : piece.row) * TILE;
+    return tileOf(y - piece.level * RISE, RISE / 3) * 3 + tileOf(along - start, third);
+  }
+  const [side, depth] = localPoint(piece, x, z);
+  return tileOf(depth + TILE / 2, third) * 3 + tileOf(side + TILE / 2, third);
+}
 // Walkable top of a cell piece at (x, z), or null when outside it.
 function surface(piece, x, z) {
   if (piece.type === 'wall') return null;
   const [side, depth] = localPoint(piece, x, z);
   if (Math.abs(side) > TILE / 2 || Math.abs(depth) > TILE / 2) return null;
+if (!IGNORE_HOLES && (piece.holes | 0) >> (tileOf(depth + TILE / 2, TILE / 3) * 3 + tileOf(side + TILE / 2, TILE / 3)) & 1) return null;
   const base = piece.level * RISE;
   if (piece.type === 'floor') return base + FLOOR_TOP;
   if (piece.type === 'ramp') return base + (TILE / 2 - depth) / TILE * RISE;
@@ -106,7 +122,7 @@ function wallOpen(piece, along, feet, head) {
 // Bullets: is this exact point inside a hole?
 function wallHole(piece, x, y, z) {
   const holes = piece.holes | 0;
-  if (!holes) return false;
+  if (!holes || IGNORE_HOLES) return false;
   const along = piece.turn === 0 ? x : z, start = (piece.turn === 0 ? piece.col : piece.row) * TILE;
   return Boolean(holes >> (tileOf(y - piece.level * RISE, RISE / 3) * 3 + tileOf(along - start, TILE / 3)) & 1);
 }

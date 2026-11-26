@@ -1,4 +1,4 @@
-import { WIDTH, LENGTH, BUILD_TYPES, DEFAULT_BINDS, PIECE_HP, nextEdit, MAX_PIECES, clamp, move, placement, pieceKey, trace, validPiece, wallHitsActor } from './arena-physics.mjs';
+import { WIDTH, LENGTH, BUILD_TYPES, DEFAULT_BINDS, PIECE_HP, tileAt, traceEdit, MAX_PIECES, clamp, move, placement, pieceKey, trace, validPiece, wallHitsActor } from './arena-physics.mjs';
 import { createView } from './arena-view.mjs';
 import { SKINS, getSkin } from './arena-skins.mjs';
 
@@ -26,7 +26,7 @@ const jitter = (vector, amount) => unit(vector.map(value => value + (Math.random
 const muzzleOf = shooter => [shooter.x + Math.cos(shooter.yaw) * .25, shooter.h + 1.4, shooter.z + Math.sin(shooter.yaw) * .25];
 const isBuild = tool => BUILD_TYPES.includes(tool);
 const isBuildLike = tool => isBuild(tool) || tool === 'edit';
-const cleanPiece = ({ type, col, row, level, turn, hp, holes }) => ({ type, col, row, level, turn, hp, holes: type === 'wall' ? clamp(Math.floor(Number(holes)) || 0, 0, 511) : 0 });
+const cleanPiece = ({ type, col, row, level, turn, hp, holes }) => ({ type, col, row, level, turn, hp, holes: clamp(Math.floor(Number(holes)) || 0, 0, 511) });
 
 export function createGame({ onExit, onElimination }) {
   const canvas = byId('c'), shell = byId('match'), overlay = byId('match-pause');
@@ -116,7 +116,7 @@ export function createGame({ onExit, onElimination }) {
     if (event.code === binds.jump) jump = true;
     const bound = TOOLS.find(name => binds[name] === event.code);
     if (bound) choose(bound);
-    if (event.code === binds.reload) reload();
+    if (event.code === binds.reload) { if (tool === 'edit') { if (editAimed) editAimed.piece.holes = 0; } else reload(); }
   });
   addEventListener('keyup', event => keys.delete(event.code));
   addEventListener('wheel', event => {
@@ -220,11 +220,32 @@ export function createGame({ onExit, onElimination }) {
     return piece;
   }
 
-  // The wall you would build on (same slot as the build tool); only your own walls can be edited.
-  function editTarget() {
+  // Ferramenta Editar: o quadrado (1 de 9) de uma peça tua que está debaixo da mira.
+  let editAimed = null;
+  function editAim(pieces) {
     if (!player.hp) return null;
-    const slot = placement(player, 'wall');
-    return slot ? localPieces.get(pieceKey(slot)) || null : null;
+    const pose = view.cameraPose(player, pieces), hit = traceEdit(pose.origin, pose.forward, pieces);
+    const piece = hit.obstacle && localPieces.get(hit.obstacle);
+    return piece ? { piece, bit: tileAt(piece, hit.point), forward: pose.forward } : null;
+  }
+  // Mini-grelha 3x3 ao lado da mira, rodada conforme o que a câmara vê.
+  function editHud(aim) {
+    const hud = byId('edit-hud');
+    hud.hidden = !aim;
+    if (!aim) return;
+    const { piece, bit, forward } = aim, len = Math.hypot(forward[0], forward[2]) || 1, sin = forward[0] / len, cos = -forward[2] / len;
+    [...hud.children].forEach((cell, index) => {
+      const c = index % 3 - 1, r = Math.floor(index / 3) - 1;
+      let right, up;
+      if (piece.type === 'wall') { right = c * (piece.turn === 0 ? cos : sin); up = r; }
+      else {
+        const [dx, dz] = [[c, r], [-r, c], [-c, -r], [r, -c]][piece.turn];
+        right = dx * cos + dz * sin; up = -(dx * sin - dz * cos);
+      }
+      cell.style.left = `${right * 34}px`; cell.style.top = `${-up * 34}px`;
+      cell.className = (piece.holes >> index & 1 ? 'off ' : '') + (index === bit ? 'on' : '');
+    });
+  }
   }
 
   function addPiece(store, piece, pieces) {
@@ -467,10 +488,13 @@ export function createGame({ onExit, onElimination }) {
         const speed = (keys.has(binds.sprint) ? 8.4 : 6.1) * (player.using ? .5 : 1) * dt / Math.max(1, Math.hypot(right, forward));
         move(player, (right * Math.cos(player.yaw) + forward * Math.sin(player.yaw)) * speed,
           (right * Math.sin(player.yaw) - forward * Math.cos(player.yaw)) * speed, jump, dt, pieces);
-        const target = tool === 'edit' ? editTarget() : null;
-        preview = tool === 'edit' ? (target ? { ...target, holes: nextEdit(target.holes) } : null) : nextPiece(pieces, enemies);
+         editAimed = tool === 'edit' ? editAim(pieces) : null;
+        preview = tool === 'edit' ? null : nextPiece(pieces, enemies);
+        if (tool !== 'edit') byId('edit-hud').hidden = true;
         if (tool === 'edit') {
-          if (target && trigger) target.holes = nextEdit(target.holes);
+          // Clique: abre/fecha o quadrado que apontas. Tecla de recarregar: fecha a peça toda.
+          if (editAimed && trigger) editAimed.piece.holes = (editAimed.piece.holes | 0) ^ (1 << editAimed.bit);
+          editHud(editAimed);
         } else if (isBuild(tool)) {
           // Click to place, hold to keep building (turbo build).
           if (preview && (trigger || (firing && time >= buildAt))) {

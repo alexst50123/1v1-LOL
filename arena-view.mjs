@@ -99,6 +99,7 @@ function structure(piece, preview) {
   const face = preview ? ghost : woodTiers[tier], frame = preview ? ghostFrame : beamTiers[tier];
   const [x, z] = pieceCenter(piece);
   group.position.set(x, piece.level * RISE, z);
+  const holes = piece.holes | 0, third = TILE / 3;
   if (piece.type === 'wall') {
     // Walls sit on the cell edge: turn 0 runs along X, turn 1 along Z.
     group.rotation.y = piece.turn === 1 ? Math.PI / 2 : 0;
@@ -121,6 +122,17 @@ function structure(piece, preview) {
         box(group, frame, .1, h, .24, px + w / 2 - .05, py, 0);
         if (r === 2) box(group, frame, w, .1, .24, px, RISE - .05, 0);
       }
+    }
+  } else if (holes && piece.type !== 'wall') {
+    // Chão / rampa / cone editados: uma laje por quadrado que sobra.
+    group.rotation.y = -piece.turn * Math.PI / 2;
+    const slope = Math.atan2(RISE, TILE), material = piece.type === 'cone' ? (preview ? ghost : coneTiers[tier]) : face;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+      if (holes >> (r * 3 + c) & 1) continue;
+      const px = (c - 1) * third, pz = (r - 1) * third;
+      if (piece.type === 'floor') box(group, material, third - .04, .14, third - .04, px, .11, pz);
+      else if (piece.type === 'ramp') box(group, material, third - .04, .16, third / Math.cos(slope) + .02, px, (TILE / 2 - pz) / TILE * RISE - .08, pz).rotation.x = slope;
+      else box(group, material, third - .04, .16, third - .04, px, (r === 1 && c === 1 ? 1.1 : (1 - Math.max(Math.abs(px), Math.abs(pz)) / (TILE / 2)) * CONE_RISE) - .08, pz);
     }
   } else if (piece.type === 'floor') {
     for (let index = 0; index < 8; index++) box(group, face, 3.92, .14, TILE / 8 - .03, 0, .11, (index - 3.5) * TILE / 8);
