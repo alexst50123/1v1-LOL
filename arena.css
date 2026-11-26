@@ -125,3 +125,7 @@
   .build-bar button{width:56px;height:52px}.build-bar span{display:none}
 }
 @media(max-width:365px){.match-scoreboard{grid-template-columns:43px minmax(107px,auto) 43px}.match-scoreboard b{font-size:26px}.match-scoreboard strong{font-size:16px}.match-scoreboard span{padding-inline:5px}}
+#edit-hud{position:absolute;left:calc(50% + 120px);top:50%;width:0;height:0;pointer-events:none}
+#edit-hud i{position:absolute;width:30px;height:30px;margin:-15px;box-sizing:border-box;background:#6fd0ff88;border:2px solid #fff}
+#edit-hud i.off{background:transparent;border-style:dashed;opacity:.55}
+#edit-hud i.on{outline:3px solid #ffd23f;outline-offset:1px}
