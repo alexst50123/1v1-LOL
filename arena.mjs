@@ -1,4 +1,4 @@
-import { WIDTH, LENGTH, BUILD_TYPES, DEFAULT_BINDS, PIECE_HP, tileAt, traceEdit, MAX_PIECES, clamp, move, placement, pieceKey, trace, validPiece, wallHitsActor } from './arena-physics.mjs';
+import { WIDTH, LENGTH, BUILD_TYPES, DEFAULT_BINDS, PIECE_HP, MAX_PIECES, clamp, move, placement, pieceKey, trace, validPiece, wallHitsActor, traceEdit, tileAt } from './arena-physics.mjs';
 import { createView } from './arena-view.mjs';
 import { SKINS, getSkin } from './arena-skins.mjs';
 
@@ -246,11 +246,10 @@ export function createGame({ onExit, onElimination }) {
       cell.className = (piece.holes >> index & 1 ? 'off ' : '') + (index === bit ? 'on' : '');
     });
   }
-  }
 
   function addPiece(store, piece, pieces) {
     const key = pieceKey(piece);
-    const placed = { ...piece, hp: PIECE_HP[piece.type], born: now };
+    const placed = { ...piece, hp: PIECE_HP[piece.type], born: now, holes: piece.holes ?? 0 };
     store.set(key, placed);
     pieces?.set(key, placed);
     const limit = store === botPieces ? 24 : MAX_PIECES;
@@ -560,5 +559,5 @@ export function createGame({ onExit, onElimination }) {
     room = null;
   }
 
-  return { start };
+  return { start, stop };
 }

@@ -13,6 +13,21 @@ export const AVATAR_HEIGHT = 1.88, CONE_RISE = 1.4, FLOOR_TOP = .18;
 export const BUILD_TYPES = ['wall', 'floor', 'ramp', 'cone'];
 export const PIECE_HP = { wall: 150, floor: 140, ramp: 140, cone: 140 };
 export const MAX_PIECES = 60;
+// Edit grid (Fortnite-style): how many selectable tiles each piece has.
+// wall 3x3, floor 2x2, ramp 2x3, cone 2x2
+export const EDIT_GRID = {
+  wall:  { cols: 3, rows: 3 },
+  floor: { cols: 2, rows: 2 },
+  ramp:  { cols: 2, rows: 3 },
+  cone:  { cols: 2, rows: 2 },
+};
+export const fullMask = type => {
+  const n = EDIT_GRID[type].cols * EDIT_GRID[type].rows;
+  return (1 << n) - 1;
+};
+export const tileOn = (mask, index) => ((mask >> index) & 1) === 1;
+export const toggleTile = (mask, index) => mask ^ (1 << index);
+export const anyTile = (mask, type) => (mask & fullMask(type)) !== 0;
 // Rebindable controls (KeyboardEvent.code values). Esc is reserved for pause.
 export const DEFAULT_BINDS = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', sprint: 'ShiftLeft', reload: 'KeyR',
   pickaxe: 'Digit1', shotgun: 'Digit2', scar: 'Digit3', mini: 'Digit4', wall: 'KeyQ', floor: 'KeyE', ramp: 'KeyF', cone: 'KeyC', edit: 'KeyG' };
