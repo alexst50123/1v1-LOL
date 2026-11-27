@@ -1,4 +1,4 @@
-import { WIDTH, LENGTH, BUILD_TYPES, DEFAULT_BINDS, PIECE_HP, MAX_PIECES, clamp, move, placement, pieceKey, trace, validPiece, wallHitsActor, traceEdit, tileAt } from './arena-physics.mjs';
+import { WIDTH, LENGTH, BUILD_TYPES, DEFAULT_BINDS, PIECE_HP, tileAt, traceEdit, MAX_PIECES, clamp, move, placement, pieceKey, trace, validPiece, wallHitsActor } from './arena-physics.mjs';
 import { createView } from './arena-view.mjs';
 import { SKINS, getSkin } from './arena-skins.mjs';
 
@@ -27,18 +27,18 @@ const muzzleOf = shooter => [shooter.x + Math.cos(shooter.yaw) * .25, shooter.h 
 const isBuild = tool => BUILD_TYPES.includes(tool);
 const isBuildLike = tool => isBuild(tool) || tool === 'edit';
 const cleanPiece = ({ type, col, row, level, turn, hp, holes }) => ({ type, col, row, level, turn, hp, holes: clamp(Math.floor(Number(holes)) || 0, 0, 511) });
-
 export function createGame({ onExit, onElimination }) {
   const canvas = byId('c'), shell = byId('match'), overlay = byId('match-pause');
   const buttons = [...shell.querySelectorAll('[data-tool]')];
   const touch = matchMedia('(pointer: coarse)').matches;
   const keys = new Set(), localPieces = new Map(), botPieces = new Map(), remote = new Map();
-  let binds = DEFAULT_BINDS, view, player, bot, room, myPeer, settings, tool = 'scar', lastWeapon = 'scar', running = false, paused = true, unlocked = false;
+  let edit = null, binds = DEFAULT_BINDS, view, player, bot, room, myPeer, settings, tool = 'scar', lastWeapon = 'scar', running = false, paused = true, unlocked = false;
   let firing = false, trigger = false, jump = false, lastFrame = 0, lastShot = 0, buildAt = 0, botShot = 0, botBuildAt = 0, sent = 0, hudUntil = 0, now = 0;
   let touchSide = 0, touchForward = 0, lookAfter = 0;
 
   function choose(next) {
     if (!TOOLS.includes(next) || !player) return;
+        if (edit && next !== tool) closeEdit(false);
     if (next !== tool) {
       player.using = false;
       player.reloading = null;
@@ -59,6 +59,7 @@ export function createGame({ onExit, onElimination }) {
 
   function pause() {
     if (!running) return;
+        if (edit) closeEdit(false);
     paused = true;
     keys.clear();
     firing = trigger = jump = false;
@@ -106,21 +107,29 @@ export function createGame({ onExit, onElimination }) {
   });
   document.addEventListener('pointerlockerror', useDrag);
   addEventListener('blur', resetInput);
-  addEventListener('keydown', event => {
+ addEventListener('keydown', event => {
     if (!running) return;
     if (event.code === 'Escape' && !paused) { pause(); return; }
     if (paused) return;
+    if (edit) {
+      // A editar: Enter / tecla de editar confirma, Backspace cancela, tecla de recarregar fecha a peça toda.
+      event.preventDefault();
+      if (event.code === 'Enter' || event.code === binds.edit) closeEdit(true);
+      else if (event.code === 'Backspace') closeEdit(false);
+      else if (event.code === binds.reload) reload();
+      return;
+    }
     if ([binds.jump, 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(event.code)) event.preventDefault();
     keys.add(event.code);
     if (event.repeat) return;
     if (event.code === binds.jump) jump = true;
     const bound = TOOLS.find(name => binds[name] === event.code);
     if (bound) choose(bound);
-    if (event.code === binds.reload) { if (tool === 'edit') { if (editAimed) editAimed.piece.holes = 0; } else reload(); }
+    if (event.code === binds.reload) reload();
   });
   addEventListener('keyup', event => keys.delete(event.code));
   addEventListener('wheel', event => {
-    if (running && !paused && Math.abs(event.deltaY) > 2) cycle(event.deltaY > 0 ? 1 : -1);
+            if (running && !paused && !edit && Math.abs(event.deltaY) > 2) cycle(event.deltaY > 0 ? 1 : -1);
   }, { passive: true });
   document.addEventListener('mousemove', event => {
     if (!running || paused || performance.now() < lookAfter || Math.max(Math.abs(event.movementX), Math.abs(event.movementY)) > 240) return;
@@ -220,31 +229,35 @@ export function createGame({ onExit, onElimination }) {
     return piece;
   }
 
-  // Ferramenta Editar: o quadrado (1 de 9) de uma peça tua que está debaixo da mira.
+    // Ferramenta Editar (como no Fortnite): aponta a uma peça tua e aparece a grelha 3x3 sobre ela.
+  // Clica para começar; clica ou arrasta nos quadrados para os abrir/fechar; Enter confirma.
+  const editHint = byId('edit-hint');
   let editAimed = null;
-  function editAim(pieces) {
-    if (!player.hp) return null;
-    const pose = view.cameraPose(player, pieces), hit = traceEdit(pose.origin, pose.forward, pieces);
+  function editPick(pieces) {
+    const pose = view.cameraPose(player, pieces), hit = traceEdit(pose.origin, pose.forward, pieces, 12);
     const piece = hit.obstacle && localPieces.get(hit.obstacle);
-    return piece ? { piece, bit: tileAt(piece, hit.point), forward: pose.forward } : null;
+    // Só peças perto e à tua frente (como no Fortnite), nunca do outro lado do mapa.
+    if (!piece || Math.hypot(hit.point[0] - player.x, hit.point[1] - player.h - 1, hit.point[2] - player.z) > 6.5) return null;
+    return { piece, bit: tileAt(piece, hit.point) };
   }
-  // Mini-grelha 3x3 ao lado da mira, rodada conforme o que a câmara vê.
-  function editHud(aim) {
-    const hud = byId('edit-hud');
-    hud.hidden = !aim;
-    if (!aim) return;
-    const { piece, bit, forward } = aim, len = Math.hypot(forward[0], forward[2]) || 1, sin = forward[0] / len, cos = -forward[2] / len;
-    [...hud.children].forEach((cell, index) => {
-      const c = index % 3 - 1, r = Math.floor(index / 3) - 1;
-      let right, up;
-      if (piece.type === 'wall') { right = c * (piece.turn === 0 ? cos : sin); up = r; }
-      else {
-        const [dx, dz] = [[c, r], [-r, c], [-c, -r], [r, -c]][piece.turn];
-        right = dx * cos + dz * sin; up = -(dx * sin - dz * cos);
-      }
-      cell.style.left = `${right * 34}px`; cell.style.top = `${-up * 34}px`;
-      cell.className = (piece.holes >> index & 1 ? 'off ' : '') + (index === bit ? 'on' : '');
-    });
+  function openEdit(aim) {
+    edit = { piece: aim.piece, holes: aim.piece.holes | 0, hover: aim.bit, mode: null, last: aim.bit };
+    editHint.hidden = false;
+    keys.clear();
+  }
+  function closeEdit(apply) {
+    if (edit && apply) edit.piece.holes = edit.holes;
+    edit = null;
+    editHint.hidden = true;
+  }
+  function updateEdit(aim) {
+    if (localPieces.get(pieceKey(edit.piece)) !== edit.piece) { closeEdit(false); return; }
+    edit.hover = aim && aim.piece === edit.piece ? aim.bit : -1;
+    if (!firing) { edit.mode = null; edit.last = -1; }
+    if (edit.hover < 0 || !(trigger || (firing && edit.hover !== edit.last))) return;
+    if (edit.mode === null) edit.mode = edit.holes >> edit.hover & 1 ? 0 : 1;
+    edit.holes = edit.mode ? edit.holes | 1 << edit.hover : edit.holes & ~(1 << edit.hover);
+    edit.last = edit.hover;
   }
 
   function addPiece(store, piece, pieces) {
@@ -489,12 +502,14 @@ export function createGame({ onExit, onElimination }) {
           (right * Math.sin(player.yaw) - forward * Math.cos(player.yaw)) * speed, jump, dt, pieces);
          editAimed = tool === 'edit' ? editAim(pieces) : null;
         preview = tool === 'edit' ? null : nextPiece(pieces, enemies);
-        if (tool !== 'edit') byId('edit-hud').hidden = true;
+        if (tool !== 'edit');       
+        const aim = tool === 'edit' ? editPick(pieces) : null;
+        editAimed = edit ? null : aim;
+        preview = tool === 'edit' ? null : nextPiece(pieces, enemies);
         if (tool === 'edit') {
-          // Clique: abre/fecha o quadrado que apontas. Tecla de recarregar: fecha a peça toda.
-          if (editAimed && trigger) editAimed.piece.holes = (editAimed.piece.holes | 0) ^ (1 << editAimed.bit);
-          editHud(editAimed);
-        } else if (isBuild(tool)) {
+          if (edit) updateEdit(aim);
+          else if (aim && trigger) openEdit(aim);
+        } else if (isBuild(tool)) {s
           // Click to place, hold to keep building (turbo build).
           if (preview && (trigger || (firing && time >= buildAt))) {
             addPiece(localPieces, preview, pieces);
@@ -505,6 +520,8 @@ export function createGame({ onExit, onElimination }) {
       } else {
         player.dead -= dt;
         if (player.dead <= 0) { respawn(player); choose(tool); }
+                if (edit) closeEdit(false);
+        editAimed = null;
       }
       jump = trigger = false;
       if (bot) updateBot(dt, pieces);
@@ -518,7 +535,8 @@ export function createGame({ onExit, onElimination }) {
     byId('match-status').hidden = player.hp > 0;
     byId('match-crosshair').hidden = !settings.crosshair || !player.hp || paused;
     if (time >= hudUntil) { hudUntil = time + .08; updateHud(enemies); }
-    view.draw(player, enemies, activePieces(), preview, { grid: settings.grid }, time);
+    const editState = paused ? null : edit ? { piece: edit.piece, holes: edit.holes, hover: edit.hover } : editAimed ? { piece: editAimed.piece, holes: editAimed.piece.holes | 0, hover: editAimed.bit } : null;
+    view.draw(player, enemies, activePieces(), preview, { grid: settings.grid }, time, editState);
     requestAnimationFrame(frame);
   }
 
@@ -541,6 +559,9 @@ export function createGame({ onExit, onElimination }) {
     botBuildAt = 0;
     running = true;
     unlocked = false;
+    edit = null;
+    editAimed = null;
+    editHint.hidden = true;
     shell.classList.toggle('touch', touch);
     shell.hidden = false;
     byId('match-instructions').textContent = touch ? 'Comando esquerdo para andar · arrasta à direita para mirar' : 'WASD para andar · rato para mirar · Espaço para saltar';

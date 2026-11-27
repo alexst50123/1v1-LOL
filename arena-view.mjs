@@ -104,57 +104,53 @@ const tierOf = piece => {
 function structure(piece, preview) {
   const tier = preview ? 0 : tierOf(piece);
   const group = new THREE.Group();
-  const face = preview ? ghost : woodTiers[tier];
-  const frame = preview ? ghostFrame : beamTiers[tier];
+  const face = preview ? ghost : woodTiers[tier], frame = preview ? ghostFrame : beamTiers[tier];
   const [x, z] = pieceCenter(piece);
   group.position.set(x, piece.level * RISE, z);
-
+  const holes = piece.holes | 0, third = TILE / 3;
   if (piece.type === 'wall') {
+    // Walls sit on the cell edge: turn 0 runs along X, turn 1 along Z.
     group.rotation.y = piece.turn === 1 ? Math.PI / 2 : 0;
-    for (let index = 0; index < 7; index++)
-      box(group, face, .54, RISE - .12, .16, (index - 3) * .555, RISE / 2, 0);
-    for (const height of [.2, 1.5, 2.8])
-      box(group, frame, 3.9, .14, .24, 0, height, 0);
-    for (const side of [-1.9, 1.9])
-      box(group, frame, .16, RISE, .26, side, RISE / 2, 0);
-    const brace = box(group, frame, Math.hypot(3.6, 2.4), .13, .22, 0, 1.5, .01);
-    brace.rotation.z = Math.atan2(2.4, 3.6);
-
-    if (preview) {
-      // Contorno da parede selecionada
-      const outline = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.BoxGeometry(3.95, RISE - 0.05, 0.28)),
-        selectLine
-      );
-      outline.position.y = RISE / 2;
-      group.add(outline);
+    if (!holes) {
+      for (let index = 0; index < 7; index++) box(group, face, .54, RISE - .12, .16, (index - 3) * .555, RISE / 2, 0);
+      for (const height of [.2, 1.5, 2.8]) box(group, frame, 3.9, .14, .24, 0, height, 0);
+      for (const side of [-1.9, 1.9]) box(group, frame, .16, RISE, .26, side, RISE / 2, 0);
+      const brace = box(group, frame, Math.hypot(3.6, 2.4), .13, .22, 0, 1.5, .01);
+      brace.rotation.z = Math.atan2(2.4, 3.6);
+    } else {
+      // Parede editada: painéis 3x3, os buracos ficam vazios.
+      const w = third, h = RISE / 3;
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+        if (holes >> (r * 3 + c) & 1) continue;
+        const px = (c - 1) * w, py = (r + .5) * h;
+        box(group, face, w - .1, h - .1, .16, px, py, 0);
+        box(group, frame, w, .1, .24, px, r * h + .05, 0);
+        box(group, frame, .1, h, .24, px - w / 2 + .05, py, 0);
+        box(group, frame, .1, h, .24, px + w / 2 - .05, py, 0);
+        if (r === 2) box(group, frame, w, .1, .24, px, RISE - .05, 0);
+      }
+    }
+  } else if (holes && piece.type !== 'wall') {
+    // Chão / escada / cone editados: uma laje por quadrado que sobra.
+    group.rotation.y = -piece.turn * Math.PI / 2;
+    const slope = Math.atan2(RISE, TILE), material = piece.type === 'cone' ? (preview ? ghost : coneTiers[tier]) : face;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+      if (holes >> (r * 3 + c) & 1) continue;
+      const px = (c - 1) * third, pz = (r - 1) * third;
+      if (piece.type === 'floor') box(group, material, third - .04, .14, third - .04, px, .11, pz);
+      else if (piece.type === 'ramp') box(group, material, third - .04, .16, third / Math.cos(slope) + .02, px, (TILE / 2 - pz) / TILE * RISE - .08, pz).rotation.x = slope;
+      else box(group, material, third - .04, .16, third - .04, px, (r === 1 && c === 1 ? 1.1 : (1 - Math.max(Math.abs(px), Math.abs(pz)) / (TILE / 2)) * CONE_RISE) - .08, pz);
     }
   } else if (piece.type === 'floor') {
-    for (let index = 0; index < 8; index++)
-      box(group, face, 3.92, .14, TILE / 8 - .03, 0, .11, (index - 3.5) * TILE / 8);
+    for (let index = 0; index < 8; index++) box(group, face, 3.92, .14, TILE / 8 - .03, 0, .11, (index - 3.5) * TILE / 8);
     for (const side of [-1.86, 1.86]) box(group, frame, .16, .16, TILE, side, -.02, 0);
     for (const side of [-1.86, 1.86]) box(group, frame, TILE, .14, .16, 0, -.02, side);
-
-    if (preview) {
-      // Quadrado no chão bem visível
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(TILE - 0.15, TILE - 0.15), selectMat);
-      plane.rotation.x = -Math.PI / 2;
-      plane.position.y = 0.2;
-      group.add(plane);
-      const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.PlaneGeometry(TILE - 0.12, TILE - 0.12)),
-        selectLine
-      );
-      edges.rotation.x = -Math.PI / 2;
-      edges.position.y = 0.21;
-      group.add(edges);
-    }
   } else if (piece.type === 'ramp') {
+    // Stairs: treads climbing towards local -Z (the direction the builder faced).
     group.rotation.y = -piece.turn * Math.PI / 2;
     const steps = 6;
     for (let index = 0; index < steps; index++) {
-      const top = (index + 1) * RISE / steps;
-      const depth = TILE / steps;
+      const top = (index + 1) * RISE / steps, depth = TILE / steps;
       box(group, face, 3.6, .16, depth + .04, 0, top - .08, TILE / 2 - (index + .5) * depth);
       box(group, frame, 3.6, RISE / steps, .06, 0, top - RISE / steps / 2, TILE / 2 - index * depth - .02);
     }
@@ -163,16 +159,7 @@ function structure(piece, preview) {
       const rail = box(group, frame, .18, .3, length, side, RISE / 2 - .05, 0);
       rail.rotation.x = Math.atan2(RISE, TILE);
     }
-
-    if (preview) {
-      // Destaque da célula da escada
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(TILE - 0.2, TILE - 0.2), selectMat);
-      plane.rotation.x = -Math.PI / 2;
-      plane.position.y = 0.15;
-      group.add(plane);
-    }
   } else {
-    // cone
     group.rotation.y = -piece.turn * Math.PI / 2;
     group.add(new THREE.Mesh(coneGeometry, preview ? ghost : coneTiers[tier]));
     group.add(new THREE.LineSegments(coneEdges, preview ? ghostLine : coneLine));
@@ -180,15 +167,7 @@ function structure(piece, preview) {
       box(group, frame, 3.9, .12, .14, 0, .06, side);
       box(group, frame, .14, .12, 3.9, side, .06, 0);
     }
-
-    if (preview) {
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(TILE - 0.2, TILE - 0.2), selectMat);
-      plane.rotation.x = -Math.PI / 2;
-      plane.position.y = 0.12;
-      group.add(plane);
-    }
   }
-
   group.userData.tier = tier;
   return group;
 }
@@ -216,7 +195,35 @@ export function createView(canvas) {
   const camera = new THREE.PerspectiveCamera(66, 1, .12, 185);
   const grid = stage(scene);
   const avatars = new Map(), structures = new Map(), effects = [];
-  let preview = null, previewKey = '';
+     let preview = null, previewKey = '', overlay = null, overlayKey = '';
+  const tint = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false });
+  const tiles = { solid: tint('#46b8e8', .32), open: tint('#ff5a5a', .38), hoverSolid: tint('#ffd23f', .6), hoverOpen: tint('#ff9f40', .65) };
+
+  // Grelha 3x3 do editor sobre uma peça: azul = sólido, vermelho = aberto, amarelo/laranja = quadrado apontado.
+  function editOverlay(state) {
+    const key = state ? `${pieceKey(state.piece)},${state.piece.turn},${state.holes},${state.hover}` : '';
+    if (key === overlayKey) return;
+    overlayKey = key;
+    if (overlay) { scene.remove(overlay); overlay = null; }
+    if (!state) return;
+    const { piece } = state, group = new THREE.Group(), third = TILE / 3, slope = Math.atan2(RISE, TILE);
+    const [x, z] = pieceCenter(piece);
+    group.position.set(x, piece.level * RISE, z);
+    group.rotation.y = piece.type === 'wall' ? (piece.turn === 1 ? Math.PI / 2 : 0) : -piece.turn * Math.PI / 2;
+    for (let index = 0; index < 9; index++) {
+      const r = Math.floor(index / 3), c = index % 3, open = state.holes >> index & 1, hover = index === state.hover;
+      const material = hover ? (open ? tiles.hoverOpen : tiles.hoverSolid) : open ? tiles.open : tiles.solid;
+      const px = (c - 1) * third, pz = (r - 1) * third;
+      let tile;
+      if (piece.type === 'wall') tile = box(group, material, third - .08, RISE / 3 - .08, .34, px, (r + .5) * RISE / 3, 0);
+      else if (piece.type === 'floor') tile = box(group, material, third - .08, .3, third - .08, px, .12, pz);
+      else if (piece.type === 'ramp') { tile = box(group, material, third - .08, .3, third / Math.cos(slope), px, (TILE / 2 - pz) / TILE * RISE, pz); tile.rotation.x = slope; }
+      else tile = box(group, material, third - .08, .3, third - .08, px, r === 1 && c === 1 ? 1.1 : (1 - Math.max(Math.abs(px), Math.abs(pz)) / (TILE / 2)) * CONE_RISE, pz);
+      tile.renderOrder = 10;
+    }
+    overlay = group;
+    scene.add(group);
+  }
 
   function resize() {
     renderer.setSize(innerWidth, innerHeight, false);
@@ -301,7 +308,7 @@ export function createView(canvas) {
     effects.push({ spark, until: time + .25, life: .25 });
   }
 
-  function draw(player, opponents, pieces, nextPiece, settings, time) {
+    function draw(player, opponents, pieces, nextPiece, settings, time, editState = null) {
     grid.visible = settings.grid;
     const pose = cameraPose(player, pieces);
     camera.position.set(...pose.origin);
@@ -356,6 +363,7 @@ export function createView(canvas) {
         if (spark) { spark.material.opacity = fade; spark.position.y += .01; }
       }
     }
+    editOverlay(editState);
     renderer.render(scene, camera);
   }
 

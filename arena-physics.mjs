@@ -13,31 +13,11 @@ export const AVATAR_HEIGHT = 1.88, CONE_RISE = 1.4, FLOOR_TOP = .18;
 export const BUILD_TYPES = ['wall', 'floor', 'ramp', 'cone'];
 export const PIECE_HP = { wall: 150, floor: 140, ramp: 140, cone: 140 };
 export const MAX_PIECES = 60;
-
-// Edit grid (Fortnite-style): how many selectable tiles each piece has.
-// wall 3x3, floor 2x2, ramp 2x3, cone 2x2
-export const EDIT_GRID = {
-  wall:  { cols: 3, rows: 3 },
-  floor: { cols: 2, rows: 2 },
-  ramp:  { cols: 2, rows: 3 },
-  cone:  { cols: 2, rows: 2 },
-};
-export const fullMask = type => {
-  const n = EDIT_GRID[type].cols * EDIT_GRID[type].rows;
-  return (1 << n) - 1;
-};
-export const tileOn = (mask, index) => ((mask >> index) & 1) === 1;
-export const toggleTile = (mask, index) => mask ^ (1 << index);
-export const anyTile = (mask, type) => (mask & fullMask(type)) !== 0;
 // Rebindable controls (KeyboardEvent.code values). Esc is reserved for pause.
 export const DEFAULT_BINDS = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', sprint: 'ShiftLeft', reload: 'KeyR',
   pickaxe: 'Digit1', shotgun: 'Digit2', scar: 'Digit3', mini: 'Digit4', wall: 'KeyQ', floor: 'KeyE', ramp: 'KeyF', cone: 'KeyC', edit: 'KeyG' };
 export const BIND_LABELS = { forward: 'Andar em frente', back: 'Andar para trás', left: 'Esquerda', right: 'Direita', jump: 'Saltar', sprint: 'Correr', reload: 'Recarregar',
-  pickaxe: 'Picareta', shotgun: 'Shotgun', scar: 'SCAR', mini: 'Mini', wall: 'Parede', floor: 'Chão', ramp: 'Rampa', cone: 'Cone', edit: 'Editar parede' };
-// Wall editing: a wall is a 3x3 grid of panels; bit (row*3+col) set = hole (row 0 = bottom).
-// Presets cycled by the edit tool: closed, door, window, low wall, wide door.
-export const WALL_EDITS = [0, 18, 16, 448, 63];
-export const nextEdit = holes => WALL_EDITS[(WALL_EDITS.indexOf(holes | 0) + 1) % WALL_EDITS.length];
+  pickaxe: 'Picareta', shotgun: 'Shotgun', scar: 'SCAR', mini: 'Mini', wall: 'Parede', floor: 'Chão', ramp: 'Rampa', cone: 'Cone', edit: 'Editar peças' };
 export const COVER = [
   [12, 16, 5, 2.2, 3], [52, 32, 5, 2.2, 3],
   [16, 34, 3, 1.35, 4], [48, 14, 3, 1.35, 4],
@@ -74,13 +54,14 @@ export function localPoint(piece, x, z) {
   const dx = x - cx, dz = z - cz;
   return [[dx, dz], [dz, -dx], [-dx, -dz], [-dz, dx]][piece.turn];
 }
-// Editar: com IGNORE_HOLES ligado, os buracos contam como sólidos (para os poderes voltar a fechar).
+
+// Editing: while IGNORE_HOLES is on (aim trace of the edit tool) holes still count as solid, so a hole can be closed again.
 let IGNORE_HOLES = false;
 export function traceEdit(origin, vector, pieces, maxDistance = 8) {
   IGNORE_HOLES = true;
   try { return trace(origin, vector, pieces, [], maxDistance); } finally { IGNORE_HOLES = false; }
 }
-// Qual dos 9 quadrados da peça está num ponto. Parede: linha 0 = em baixo. Outras: grelha vista de cima.
+// Which of the piece's 9 panels (bit index) is at a world point. Walls: row 0 = bottom. Others: top-down grid in the piece's own frame.
 export function tileAt(piece, point) {
   const [x, y, z] = point, third = TILE / 3;
   if (piece.type === 'wall') {
@@ -90,12 +71,13 @@ export function tileAt(piece, point) {
   const [side, depth] = localPoint(piece, x, z);
   return tileOf(depth + TILE / 2, third) * 3 + tileOf(side + TILE / 2, third);
 }
+
 // Walkable top of a cell piece at (x, z), or null when outside it.
 function surface(piece, x, z) {
   if (piece.type === 'wall') return null;
   const [side, depth] = localPoint(piece, x, z);
   if (Math.abs(side) > TILE / 2 || Math.abs(depth) > TILE / 2) return null;
-if (!IGNORE_HOLES && (piece.holes | 0) >> (tileOf(depth + TILE / 2, TILE / 3) * 3 + tileOf(side + TILE / 2, TILE / 3)) & 1) return null;
+  if (!IGNORE_HOLES && (piece.holes | 0) >> (tileOf(depth + TILE / 2, TILE / 3) * 3 + tileOf(side + TILE / 2, TILE / 3)) & 1) return null;
   const base = piece.level * RISE;
   if (piece.type === 'floor') return base + FLOOR_TOP;
   if (piece.type === 'ramp') return base + (TILE / 2 - depth) / TILE * RISE;
@@ -212,78 +194,34 @@ const cellOf = (x, z) => [Math.floor(x / TILE), Math.floor(z / TILE)];
 // the caller rejects it if that slot is already taken.
 export function placement(actor, type, pieces = new Map()) {
   if (!BUILD_TYPES.includes(type) || actor.h >= RISE * LEVELS) return null;
-
-  // Direção do olhar (como no Fortnite: o preview segue a mira)
-  const [dx, dy, dz] = direction(actor.yaw, actor.pitch);
-  const eyeY = actor.h + 1.45;
-
-  // Ray curto à frente para escolher a célula
-  let best = null;
-  let bestDist = 18;
-
-  for (let t = 0.4; t <= 14; t += 0.35) {
-    const x = actor.x + dx * t;
-    const y = eyeY + dy * t;
-    const z = actor.z + dz * t;
-
-    if (x < 0.2 || x > WIDTH - 0.2 || z < 0.2 || z > LENGTH - 0.2) continue;
-
-    const col = Math.floor(x / TILE);
-    const row = Math.floor(z / TILE);
-    const level = Math.max(0, Math.min(LEVELS - 1, Math.floor(y / RISE)));
-
-    // Distância até ao centro da célula (preferimos o que está mais perto da mira)
-    const [cx, cz] = center({ col, row });
-    const dist = Math.hypot(x - cx, z - cz);
-    if (dist > bestDist) continue;
-
-    let piece = null;
-
-    if (type === 'wall') {
-      // Escolhe a aresta da célula mais próxima da mira
-      const fx = x / TILE - col;
-      const fz = z / TILE - row;
-      let turn, wCol, wRow;
-      if (fz < 0.25) { turn = 0; wCol = col; wRow = row; }
-      else if (fz > 0.75) { turn = 0; wCol = col; wRow = row + 1; }
-      else if (fx < 0.25) { turn = 1; wCol = col; wRow = row; }
-      else if (fx > 0.75) { turn = 1; wCol = col + 1; wRow = row; }
-      else {
-        // Mira no meio → usa a direção para onde estás virado
-        const face = facing(actor.yaw);
-        const edge = [[col, row, 0], [col + 1, row, 1], [col, row + 1, 0], [col, row, 1]][face];
-        wCol = edge[0]; wRow = edge[1]; turn = edge[2];
-      }
-      // Olhar para cima sobe o nível da parede
-      const wallLevel = actor.pitch > 0.55 ? level + 1 : level;
-      piece = { type: 'wall', col: wCol, row: wRow, level: wallLevel, turn };
-    } else if (type === 'ramp') {
-      const turn = facing(actor.yaw);
-      // Continuar escada existente (igual ao original)
-      let rampLevel = level;
-      const [fx, fz] = DIRS[turn];
-      const behind = pieces.get(pieceKey({ type: 'ramp', col: col - fx, row: row - fz, level }))
-        || pieces.get(pieceKey({ type: 'ramp', col: col - fx, row: row - fz, level: level - 1 }));
-      if (behind && behind.type === 'ramp' && behind.turn === turn && actor.h >= behind.level * RISE - 0.15) {
-        rampLevel = behind.level + 1;
-      }
-      piece = { type: 'ramp', col, row, level: rampLevel, turn };
+  const turn = facing(actor.yaw), [fx, fz] = DIRS[turn];
+  const [col, row] = cellOf(actor.x, actor.z);
+  const baseLevel = Math.max(0, Math.floor((actor.h + .2) / RISE));
+  let piece;
+  if (type === 'wall') {
+    // Wall on the edge of the cell you are standing in, on the side you are facing.
+    const edge = [[col, row, 0], [col + 1, row, 1], [col, row + 1, 0], [col, row, 1]][turn];
+    const level = actor.pitch > .9 ? baseLevel + 1 : baseLevel;
+    piece = { type, col: edge[0], row: edge[1], level, turn: edge[2] };
+  } else {
+    const [aheadCol, aheadRow] = cellOf(actor.x + fx * 2.6, actor.z + fz * 2.6);
+    if (type === 'ramp') {
+      // Continue an existing ramp: if the cell behind the target holds a ramp going the same way that we are
+      // standing on, stack the new one exactly one level higher so stairs line up.
+      let level = baseLevel;
+      const behind = pieces.get(pieceKey({ type: 'ramp', col: aheadCol - fx, row: aheadRow - fz, level: baseLevel }))
+        || pieces.get(pieceKey({ type: 'ramp', col: aheadCol - fx, row: aheadRow - fz, level: baseLevel - 1 }));
+      if (behind && behind.type === 'ramp' && behind.turn === turn && actor.h >= behind.level * RISE - .1) level = behind.level + 1;
+      piece = { type, col: aheadCol, row: aheadRow, level, turn };
+    } else if (actor.pitch > .55) {
+      piece = { type, col, row, level: baseLevel + 1, turn };
+    } else if (actor.pitch < -.7) {
+      piece = { type, col, row, level: type === 'floor' ? Math.round(actor.h / RISE) : baseLevel, turn };
     } else {
-      // floor e cone
-      const turn = facing(actor.yaw);
-      let pieceLevel = level;
-      if (actor.pitch > 0.7) pieceLevel = level + 1;
-      else if (actor.pitch < -0.6) pieceLevel = Math.max(0, Math.round(actor.h / RISE));
-      piece = { type, col, row, level: pieceLevel, turn };
-    }
-
-    if (validPiece(piece)) {
-      best = piece;
-      bestDist = dist;
+      piece = { type, col: aheadCol, row: aheadRow, level: type === 'floor' ? Math.round(actor.h / RISE) : baseLevel, turn };
     }
   }
-
-  return best;
+  return validPiece(piece) ? piece : null;
 }
 
 // True when an actor body overlaps the wall slot (used to stop walls being built through enemies).
