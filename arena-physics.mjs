@@ -196,34 +196,78 @@ const cellOf = (x, z) => [Math.floor(x / TILE), Math.floor(z / TILE)];
 // the caller rejects it if that slot is already taken.
 export function placement(actor, type, pieces = new Map()) {
   if (!BUILD_TYPES.includes(type) || actor.h >= RISE * LEVELS) return null;
-  const turn = facing(actor.yaw), [fx, fz] = DIRS[turn];
-  const [col, row] = cellOf(actor.x, actor.z);
-  const baseLevel = Math.max(0, Math.floor((actor.h + .2) / RISE));
-  let piece;
-  if (type === 'wall') {
-    // Wall on the edge of the cell you are standing in, on the side you are facing.
-    const edge = [[col, row, 0], [col + 1, row, 1], [col, row + 1, 0], [col, row, 1]][turn];
-    const level = actor.pitch > .9 ? baseLevel + 1 : baseLevel;
-    piece = { type, col: edge[0], row: edge[1], level, turn: edge[2] };
-  } else {
-    const [aheadCol, aheadRow] = cellOf(actor.x + fx * 2.6, actor.z + fz * 2.6);
-    if (type === 'ramp') {
-      // Continue an existing ramp: if the cell behind the target holds a ramp going the same way that we are
-      // standing on, stack the new one exactly one level higher so stairs line up.
-      let level = baseLevel;
-      const behind = pieces.get(pieceKey({ type: 'ramp', col: aheadCol - fx, row: aheadRow - fz, level: baseLevel }))
-        || pieces.get(pieceKey({ type: 'ramp', col: aheadCol - fx, row: aheadRow - fz, level: baseLevel - 1 }));
-      if (behind && behind.type === 'ramp' && behind.turn === turn && actor.h >= behind.level * RISE - .1) level = behind.level + 1;
-      piece = { type, col: aheadCol, row: aheadRow, level, turn };
-    } else if (actor.pitch > .55) {
-      piece = { type, col, row, level: baseLevel + 1, turn };
-    } else if (actor.pitch < -.7) {
-      piece = { type, col, row, level: type === 'floor' ? Math.round(actor.h / RISE) : baseLevel, turn };
+
+  // Direção do olhar (como no Fortnite: o preview segue a mira)
+  const [dx, dy, dz] = direction(actor.yaw, actor.pitch);
+  const eyeY = actor.h + 1.45;
+
+  // Ray curto à frente para escolher a célula
+  let best = null;
+  let bestDist = 18;
+
+  for (let t = 0.4; t <= 14; t += 0.35) {
+    const x = actor.x + dx * t;
+    const y = eyeY + dy * t;
+    const z = actor.z + dz * t;
+
+    if (x < 0.2 || x > WIDTH - 0.2 || z < 0.2 || z > LENGTH - 0.2) continue;
+
+    const col = Math.floor(x / TILE);
+    const row = Math.floor(z / TILE);
+    const level = Math.max(0, Math.min(LEVELS - 1, Math.floor(y / RISE)));
+
+    // Distância até ao centro da célula (preferimos o que está mais perto da mira)
+    const [cx, cz] = center({ col, row });
+    const dist = Math.hypot(x - cx, z - cz);
+    if (dist > bestDist) continue;
+
+    let piece = null;
+
+    if (type === 'wall') {
+      // Escolhe a aresta da célula mais próxima da mira
+      const fx = x / TILE - col;
+      const fz = z / TILE - row;
+      let turn, wCol, wRow;
+      if (fz < 0.25) { turn = 0; wCol = col; wRow = row; }
+      else if (fz > 0.75) { turn = 0; wCol = col; wRow = row + 1; }
+      else if (fx < 0.25) { turn = 1; wCol = col; wRow = row; }
+      else if (fx > 0.75) { turn = 1; wCol = col + 1; wRow = row; }
+      else {
+        // Mira no meio → usa a direção para onde estás virado
+        const face = facing(actor.yaw);
+        const edge = [[col, row, 0], [col + 1, row, 1], [col, row + 1, 0], [col, row, 1]][face];
+        wCol = edge[0]; wRow = edge[1]; turn = edge[2];
+      }
+      // Olhar para cima sobe o nível da parede
+      const wallLevel = actor.pitch > 0.55 ? level + 1 : level;
+      piece = { type: 'wall', col: wCol, row: wRow, level: wallLevel, turn };
+    } else if (type === 'ramp') {
+      const turn = facing(actor.yaw);
+      // Continuar escada existente (igual ao original)
+      let rampLevel = level;
+      const [fx, fz] = DIRS[turn];
+      const behind = pieces.get(pieceKey({ type: 'ramp', col: col - fx, row: row - fz, level }))
+        || pieces.get(pieceKey({ type: 'ramp', col: col - fx, row: row - fz, level: level - 1 }));
+      if (behind && behind.type === 'ramp' && behind.turn === turn && actor.h >= behind.level * RISE - 0.15) {
+        rampLevel = behind.level + 1;
+      }
+      piece = { type: 'ramp', col, row, level: rampLevel, turn };
     } else {
-      piece = { type, col: aheadCol, row: aheadRow, level: type === 'floor' ? Math.round(actor.h / RISE) : baseLevel, turn };
+      // floor e cone
+      const turn = facing(actor.yaw);
+      let pieceLevel = level;
+      if (actor.pitch > 0.7) pieceLevel = level + 1;
+      else if (actor.pitch < -0.6) pieceLevel = Math.max(0, Math.round(actor.h / RISE));
+      piece = { type, col, row, level: pieceLevel, turn };
+    }
+
+    if (validPiece(piece)) {
+      best = piece;
+      bestDist = dist;
     }
   }
-  return validPiece(piece) ? piece : null;
+
+  return best;
 }
 
 // True when an actor body overlaps the wall slot (used to stop walls being built through enemies).

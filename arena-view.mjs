@@ -12,6 +12,14 @@ const coneTiers = ['#d29c60', '#b8834c', '#8f5f37'].map(color => new THREE.MeshS
 const ghost = new THREE.MeshBasicMaterial({ color: '#7fe9ff', transparent: true, opacity: .3, depthWrite: false });
 const ghostFrame = new THREE.MeshBasicMaterial({ color: '#c6f6ff', transparent: true, opacity: .75, depthWrite: false });
 const ghostLine = new THREE.LineBasicMaterial({ color: '#e4fbff', transparent: true, opacity: .9 });
+const selectMat = new THREE.MeshBasicMaterial({
+  color: '#00e5ff',
+  transparent: true,
+  opacity: 0.22,
+  depthWrite: false,
+  side: THREE.DoubleSide
+});
+const selectLine = new THREE.LineBasicMaterial({ color: '#7fffff', transparent: true, opacity: 0.95 });
 const coneLine = new THREE.LineBasicMaterial({ color: '#6b4a2c' });
 const coneGeometry = new THREE.ConeGeometry(TILE / 2 * Math.SQRT2, CONE_RISE, 4, 1).rotateY(Math.PI / 4).translate(0, CONE_RISE / 2, 0);
 const coneEdges = new THREE.EdgesGeometry(coneGeometry);
@@ -96,54 +104,57 @@ const tierOf = piece => {
 function structure(piece, preview) {
   const tier = preview ? 0 : tierOf(piece);
   const group = new THREE.Group();
-  const face = preview ? ghost : woodTiers[tier], frame = preview ? ghostFrame : beamTiers[tier];
+  const face = preview ? ghost : woodTiers[tier];
+  const frame = preview ? ghostFrame : beamTiers[tier];
   const [x, z] = pieceCenter(piece);
   group.position.set(x, piece.level * RISE, z);
-  const holes = piece.holes | 0, third = TILE / 3;
+
   if (piece.type === 'wall') {
-    // Walls sit on the cell edge: turn 0 runs along X, turn 1 along Z.
     group.rotation.y = piece.turn === 1 ? Math.PI / 2 : 0;
-    const holes = piece.holes | 0;
-    if (!holes) {
-      for (let index = 0; index < 7; index++) box(group, face, .54, RISE - .12, .16, (index - 3) * .555, RISE / 2, 0);
-      for (const height of [.2, 1.5, 2.8]) box(group, frame, 3.9, .14, .24, 0, height, 0);
-      for (const side of [-1.9, 1.9]) box(group, frame, .16, RISE, .26, side, RISE / 2, 0);
-      const brace = box(group, frame, Math.hypot(3.6, 2.4), .13, .22, 0, 1.5, .01);
-      brace.rotation.z = Math.atan2(2.4, 3.6);
-    } else {
-      // Edited wall: 3x3 panels, holes are simply left out.
-      const w = TILE / 3, h = RISE / 3;
-      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
-        if (holes >> (r * 3 + c) & 1) continue;
-        const px = (c - 1) * w, py = (r + .5) * h;
-        box(group, face, w - .1, h - .1, .16, px, py, 0);
-        box(group, frame, w, .1, .24, px, r * h + .05, 0);
-        box(group, frame, .1, h, .24, px - w / 2 + .05, py, 0);
-        box(group, frame, .1, h, .24, px + w / 2 - .05, py, 0);
-        if (r === 2) box(group, frame, w, .1, .24, px, RISE - .05, 0);
-      }
-    }
-  } else if (holes && piece.type !== 'wall') {
-    // Chão / rampa / cone editados: uma laje por quadrado que sobra.
-    group.rotation.y = -piece.turn * Math.PI / 2;
-    const slope = Math.atan2(RISE, TILE), material = piece.type === 'cone' ? (preview ? ghost : coneTiers[tier]) : face;
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
-      if (holes >> (r * 3 + c) & 1) continue;
-      const px = (c - 1) * third, pz = (r - 1) * third;
-      if (piece.type === 'floor') box(group, material, third - .04, .14, third - .04, px, .11, pz);
-      else if (piece.type === 'ramp') box(group, material, third - .04, .16, third / Math.cos(slope) + .02, px, (TILE / 2 - pz) / TILE * RISE - .08, pz).rotation.x = slope;
-      else box(group, material, third - .04, .16, third - .04, px, (r === 1 && c === 1 ? 1.1 : (1 - Math.max(Math.abs(px), Math.abs(pz)) / (TILE / 2)) * CONE_RISE) - .08, pz);
+    for (let index = 0; index < 7; index++)
+      box(group, face, .54, RISE - .12, .16, (index - 3) * .555, RISE / 2, 0);
+    for (const height of [.2, 1.5, 2.8])
+      box(group, frame, 3.9, .14, .24, 0, height, 0);
+    for (const side of [-1.9, 1.9])
+      box(group, frame, .16, RISE, .26, side, RISE / 2, 0);
+    const brace = box(group, frame, Math.hypot(3.6, 2.4), .13, .22, 0, 1.5, .01);
+    brace.rotation.z = Math.atan2(2.4, 3.6);
+
+    if (preview) {
+      // Contorno da parede selecionada
+      const outline = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(3.95, RISE - 0.05, 0.28)),
+        selectLine
+      );
+      outline.position.y = RISE / 2;
+      group.add(outline);
     }
   } else if (piece.type === 'floor') {
-    for (let index = 0; index < 8; index++) box(group, face, 3.92, .14, TILE / 8 - .03, 0, .11, (index - 3.5) * TILE / 8);
+    for (let index = 0; index < 8; index++)
+      box(group, face, 3.92, .14, TILE / 8 - .03, 0, .11, (index - 3.5) * TILE / 8);
     for (const side of [-1.86, 1.86]) box(group, frame, .16, .16, TILE, side, -.02, 0);
     for (const side of [-1.86, 1.86]) box(group, frame, TILE, .14, .16, 0, -.02, side);
+
+    if (preview) {
+      // Quadrado no chão bem visível
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(TILE - 0.15, TILE - 0.15), selectMat);
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.y = 0.2;
+      group.add(plane);
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.PlaneGeometry(TILE - 0.12, TILE - 0.12)),
+        selectLine
+      );
+      edges.rotation.x = -Math.PI / 2;
+      edges.position.y = 0.21;
+      group.add(edges);
+    }
   } else if (piece.type === 'ramp') {
-    // Stairs: treads climbing towards local -Z (the direction the builder faced).
     group.rotation.y = -piece.turn * Math.PI / 2;
     const steps = 6;
     for (let index = 0; index < steps; index++) {
-      const top = (index + 1) * RISE / steps, depth = TILE / steps;
+      const top = (index + 1) * RISE / steps;
+      const depth = TILE / steps;
       box(group, face, 3.6, .16, depth + .04, 0, top - .08, TILE / 2 - (index + .5) * depth);
       box(group, frame, 3.6, RISE / steps, .06, 0, top - RISE / steps / 2, TILE / 2 - index * depth - .02);
     }
@@ -152,7 +163,16 @@ function structure(piece, preview) {
       const rail = box(group, frame, .18, .3, length, side, RISE / 2 - .05, 0);
       rail.rotation.x = Math.atan2(RISE, TILE);
     }
+
+    if (preview) {
+      // Destaque da célula da escada
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(TILE - 0.2, TILE - 0.2), selectMat);
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.y = 0.15;
+      group.add(plane);
+    }
   } else {
+    // cone
     group.rotation.y = -piece.turn * Math.PI / 2;
     group.add(new THREE.Mesh(coneGeometry, preview ? ghost : coneTiers[tier]));
     group.add(new THREE.LineSegments(coneEdges, preview ? ghostLine : coneLine));
@@ -160,7 +180,15 @@ function structure(piece, preview) {
       box(group, frame, 3.9, .12, .14, 0, .06, side);
       box(group, frame, .14, .12, 3.9, side, .06, 0);
     }
+
+    if (preview) {
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(TILE - 0.2, TILE - 0.2), selectMat);
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.y = 0.12;
+      group.add(plane);
+    }
   }
+
   group.userData.tier = tier;
   return group;
 }
