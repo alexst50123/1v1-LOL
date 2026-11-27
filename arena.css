@@ -129,3 +129,7 @@
 #edit-hud i{position:absolute;width:30px;height:30px;margin:-15px;box-sizing:border-box;background:#6fd0ff88;border:2px solid #fff}
 #edit-hud i.off{background:transparent;border-style:dashed;opacity:.55}
 #edit-hud i.on{outline:3px solid #ffd23f;outline-offset:1px}
+#edit-hud{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:5}
+#edit-hud i{position:absolute;width:28px;height:28px;margin:-14px 0 0 -14px;border:2px solid #e8f7ff;background:#3aa0ff99;border-radius:4px;box-shadow:0 0 0 1px #0b1c33}
+#edit-hud i.off{background:#9aa3ad88;border-color:#cfd6dd}
+#edit-hud i.on{outline:2px solid #fff;background:#7ef0ffcc}

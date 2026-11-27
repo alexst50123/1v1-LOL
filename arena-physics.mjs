@@ -13,6 +13,7 @@ export const AVATAR_HEIGHT = 1.88, CONE_RISE = 1.4, FLOOR_TOP = .18;
 export const BUILD_TYPES = ['wall', 'floor', 'ramp', 'cone'];
 export const PIECE_HP = { wall: 150, floor: 140, ramp: 140, cone: 140 };
 export const MAX_PIECES = 60;
+
 // Edit grid (Fortnite-style): how many selectable tiles each piece has.
 // wall 3x3, floor 2x2, ramp 2x3, cone 2x2
 export const EDIT_GRID = {
