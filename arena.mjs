@@ -40,6 +40,7 @@ export function createGame({ onExit, onElimination }) {
   let firing = false, trigger = false, jump = false, lastFrame = 0, lastShot = 0, buildAt = 0, botShot = 0, botBuildAt = 0, sent = 0, hudUntil = 0, now = 0;
   let touchSide = 0, touchForward = 0, lookAfter = 0;
   let editAimed = null;
+  let editArmed = true;
 
   function choose(next) {
     if (!TOOLS.includes(next) || !player) return;
@@ -136,9 +137,17 @@ export function createGame({ onExit, onElimination }) {
   });
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   canvas.addEventListener('mousedown', event => {
-    if (running && !paused && event.button === 0 && !touch) firing = trigger = true;
-  });
-  addEventListener('mouseup', event => { if (event.button === 0) firing = false; });
+  if (running && !paused && event.button === 0 && !touch) {
+    firing = trigger = true;
+    editArmed = true; // novo clique
+  }
+});
+  addEventListener('mouseup', event => {
+  if (event.button === 0) {
+    firing = false;
+    editArmed = true;
+  }
+});
   byId('match-resume').addEventListener('click', resume);
   byId('match-exit').addEventListener('click', stop);
   byId('touch-menu').addEventListener('click', pause);
@@ -523,28 +532,32 @@ export function createGame({ onExit, onElimination }) {
         editAimed = tool === 'edit' ? editAim(pieces) : null;
         if (tool === 'edit') {
           preview = null;
-          if (editAimed && trigger) {
-            editAimed.piece.holes = (editAimed.piece.holes | 0) ^ (1 << editAimed.bit);
+        if (editAimed && trigger && editArmed) {
+          editArmed = false; // bloqueia até soltar o rato
+          const bit = editAimed.bit;
+          if (bit >= 0 && bit <= 8) {
+            editAimed.piece.holes = (editAimed.piece.holes | 0) ^ (1 << bit);
             if ((editAimed.piece.holes & 511) === 511) {
               localPieces.delete(pieceKey(editAimed.piece));
               editAimed = null;
             }
           }
-          editHud(editAimed);
-        } else {
-          const editHudEl = byId('edit-hud');
-          if (editHudEl) editHudEl.hidden = true;
-          if (isBuild(tool)) {
-            preview = nextPiece(pieces, enemies);
-            if (preview && trigger) {
-              addPiece(localPieces, preview, pieces);
-              preview = nextPiece(pieces, enemies);
-            }
-          } else {
-            preview = null;
-            updateWeapon(pieces, enemies);
-          }
         }
+        editHud(editAimed);
+      } else {
+        const editHudEl = byId('edit-hud');
+        if (editHudEl) editHudEl.hidden = true;
+        if (isBuild(tool)) {
+          preview = nextPiece(pieces, enemies);
+          if (preview && trigger) {
+            addPiece(localPieces, preview, pieces);
+            preview = nextPiece(pieces, enemies);
+          }
+        } else {
+          preview = null;
+          updateWeapon(pieces, enemies);
+        }
+      }
       } else {
         player.dead -= dt;
         if (player.dead <= 0) { respawn(player); choose(tool); }
