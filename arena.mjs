@@ -1,4 +1,4 @@
-import { WIDTH, LENGTH, BUILD_TYPES, DEFAULT_BINDS, PIECE_HP, tileAt, traceEdit, MAX_PIECES, clamp, move, placement, pieceKey, trace, validPiece, wallHitsActor } from './arena-physics.mjs';
+import { WIDTH, LENGTH, BUILD_TYPES, DEFAULT_BINDS, PIECE_HP, tileAt, traceEdit, MAX_PIECES, clamp, move, placement, pieceKey, trace, validPiece, wallHitsActor, pieceCenter } from './arena-physics.mjs';
 import { createView } from './arena-view.mjs';
 import { SKINS, getSkin } from './arena-skins.mjs';
 
@@ -112,17 +112,16 @@ export function createGame({ onExit, onElimination }) {
     if (event.code === 'Escape' && !paused) { pause(); return; }
     if (paused) return;
     if (edit) {
-      // A editar: Enter / tecla de editar confirma, Backspace cancela, tecla de recarregar fecha a peça toda.
-      event.preventDefault();
-      if (event.code === 'Enter' || event.code === binds.edit) closeEdit(true);
-      else if (event.code === 'Backspace') closeEdit(false);
-      else if (event.code === binds.reload) reload();
-      return;
+      // A editar podes andar, saltar e correr. Enter / tecla de editar confirma, Backspace cancela, tecla de recarregar fecha a peça toda.
+      if (event.code === 'Enter' || event.code === binds.edit) { event.preventDefault(); closeEdit(true); return; }
+      if (event.code === 'Backspace') { event.preventDefault(); closeEdit(false); return; }
+      if (event.code === binds.reload) { edit.holes = 0; return; }
     }
     if ([binds.jump, 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(event.code)) event.preventDefault();
     keys.add(event.code);
     if (event.repeat) return;
     if (event.code === binds.jump) jump = true;
+        if (edit) return; // a editar não trocas de ferramenta
     const bound = TOOLS.find(name => binds[name] === event.code);
     if (bound) choose(bound);
     if (event.code === binds.reload) reload();
@@ -243,7 +242,6 @@ export function createGame({ onExit, onElimination }) {
   function openEdit(aim) {
     edit = { piece: aim.piece, holes: aim.piece.holes | 0, hover: aim.bit, mode: null, last: aim.bit };
     editHint.hidden = false;
-    keys.clear();
   }
   function closeEdit(apply) {
     if (edit && apply) edit.piece.holes = edit.holes;
@@ -252,6 +250,9 @@ export function createGame({ onExit, onElimination }) {
   }
   function updateEdit(aim) {
     if (localPieces.get(pieceKey(edit.piece)) !== edit.piece) { closeEdit(false); return; }
+     // Podes andar enquanto editas, mas se te afastares demasiado a edição cancela.
+    const [px, pz] = pieceCenter(edit.piece);
+    if (Math.hypot(px - player.x, pz - player.z) > 9) { closeEdit(false); return; }
     edit.hover = aim && aim.piece === edit.piece ? aim.bit : -1;
     if (!firing) { edit.mode = null; edit.last = -1; }
     if (edit.hover < 0 || !(trigger || (firing && edit.hover !== edit.last))) return;
