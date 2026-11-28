@@ -58,14 +58,13 @@ export function localPoint(piece, x, z) {
   const dx = x - cx, dz = z - cz;
   return [[dx, dz], [dz, -dx], [-dx, -dz], [-dz, dx]][piece.turn];
 }
-
-// Editing: while IGNORE_HOLES is on (aim trace of the edit tool) holes still count as solid, so a hole can be closed again.
+// Editar: com IGNORE_HOLES ligado, os buracos contam como sólidos (para os poderes voltar a fechar).
 let IGNORE_HOLES = false;
 export function traceEdit(origin, vector, pieces, maxDistance = 8) {
   IGNORE_HOLES = true;
   try { return trace(origin, vector, pieces, [], maxDistance); } finally { IGNORE_HOLES = false; }
 }
-// Which of the piece's 9 panels (bit index) is at a world point. Walls: row 0 = bottom. Others: top-down grid in the piece's own frame.
+// Qual dos 9 quadrados da peça está num ponto. Parede: linha 0 = em baixo. Outras: grelha vista de cima.
 export function tileAt(piece, point) {
   const [x, y, z] = point, third = TILE / 3;
   if (piece.type === 'wall') {
@@ -75,7 +74,6 @@ export function tileAt(piece, point) {
   const [side, depth] = localPoint(piece, x, z);
   return tileOf(depth + TILE / 2, third) * 3 + tileOf(side + TILE / 2, third);
 }
-
 // Walkable top of a cell piece at (x, z), or null when outside it.
 function surface(piece, x, z) {
   if (piece.type === 'wall') return null;
@@ -89,8 +87,7 @@ function surface(piece, x, z) {
   if (piece.type === 'ramp') return base + (clamp(Math.floor((TILE / 2 - depth) / (TILE / 12)), 0, 11) + 1) * RISE / 12;
   if (rampDir) return base + (TILE / 2 + rampDir[0] * side + rampDir[1] * depth) / TILE * CONE_RAMP;
   return base + (1 - Math.max(Math.abs(side), Math.abs(depth)) / (TILE / 2)) * CONE_RISE;
-}return base + (1 - Math.max(Math.abs(side), Math.abs(depth)) / (TILE / 2)) * CONE_RISE;
-
+}
 
 function support(x, z, limit, pieces) {
   let floor = 0;
