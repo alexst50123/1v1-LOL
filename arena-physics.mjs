@@ -13,6 +13,10 @@ export const AVATAR_HEIGHT = 1.88, CONE_RISE = 1.4, FLOOR_TOP = .18;
 export const BUILD_TYPES = ['wall', 'floor', 'ramp', 'cone'];
 export const PIECE_HP = { wall: 150, floor: 140, ramp: 140, cone: 140 };
 export const MAX_PIECES = 60;
+// Cone editado: se escolheres uma fila inteira de 3 quadrados (frente, trás, esquerda ou direita) o cone vira uma rampa
+// que sobe para esse lado. Bits da grelha 3x3: linha*3+coluna (linha 0 = lado -Z da peça, coluna 0 = lado -X).
+export const CONE_RAMP = RISE / 2;
+export const CONE_RAMPS = { 7: [0, -1], 448: [0, 1], 73: [-1, 0], 292: [1, 0] };
 // Rebindable controls (KeyboardEvent.code values). Esc is reserved for pause.
 export const DEFAULT_BINDS = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', sprint: 'ShiftLeft', reload: 'KeyR',
   pickaxe: 'Digit1', shotgun: 'Digit2', scar: 'Digit3', mini: 'Digit4', wall: 'KeyQ', floor: 'KeyE', ramp: 'KeyF', cone: 'KeyC', edit: 'KeyG' };
@@ -77,12 +81,16 @@ function surface(piece, x, z) {
   if (piece.type === 'wall') return null;
   const [side, depth] = localPoint(piece, x, z);
   if (Math.abs(side) > TILE / 2 || Math.abs(depth) > TILE / 2) return null;
-  if (!IGNORE_HOLES && (piece.holes | 0) >> (tileOf(depth + TILE / 2, TILE / 3) * 3 + tileOf(side + TILE / 2, TILE / 3)) & 1) return null;
+  const rampDir = piece.type === 'cone' ? CONE_RAMPS[piece.holes | 0] : undefined;
+  if (!rampDir && !IGNORE_HOLES && (piece.holes | 0) >> (tileOf(depth + TILE / 2, TILE / 3) * 3 + tileOf(side + TILE / 2, TILE / 3)) & 1) return null;
   const base = piece.level * RISE;
   if (piece.type === 'floor') return base + FLOOR_TOP;
-  if (piece.type === 'ramp') return base + (TILE / 2 - depth) / TILE * RISE;
+  // Escada: 12 degraus, o chão é mesmo o topo de cada degrau (por isso não afundas nos degraus).
+  if (piece.type === 'ramp') return base + (clamp(Math.floor((TILE / 2 - depth) / (TILE / 12)), 0, 11) + 1) * RISE / 12;
+  if (rampDir) return base + (TILE / 2 + rampDir[0] * side + rampDir[1] * depth) / TILE * CONE_RAMP;
   return base + (1 - Math.max(Math.abs(side), Math.abs(depth)) / (TILE / 2)) * CONE_RISE;
-}
+}return base + (1 - Math.max(Math.abs(side), Math.abs(depth)) / (TILE / 2)) * CONE_RISE;
+
 
 function support(x, z, limit, pieces) {
   let floor = 0;

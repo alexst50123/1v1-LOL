@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import { WIDTH, LENGTH, TILE, RISE, COVER, CONE_RISE, PIECE_HP, direction, pieceCenter, pieceKey, trace } from './arena-physics.mjs';
+import { WIDTH, LENGTH, TILE, RISE, COVER, CONE_RISE, PIECE_HP, direction, pieceCenter, pieceKey, trace, CONE_RAMP, CONE_RAMPS } from './arena-physics.mjs';
 import { buildAvatar, poseAvatar } from './arena-avatar.mjs';
 
 const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
@@ -130,6 +130,14 @@ function structure(piece, preview) {
         if (r === 2) box(group, frame, w, .1, .24, px, RISE - .05, 0);
       }
     }
+  } else if (piece.type === 'cone' && CONE_RAMPS[holes]) {
+    // Cone editado numa rampa: sobe para o lado que escolheste.
+    group.rotation.y = -piece.turn * Math.PI / 2;
+    const dir = CONE_RAMPS[holes], inner = new THREE.Group(), slope = Math.atan2(CONE_RAMP, TILE);
+    inner.rotation.y = Math.atan2(-dir[0], -dir[1]);
+    group.add(inner);
+    box(inner, preview ? ghost : coneTiers[tier], TILE - .1, .16, Math.hypot(CONE_RAMP, TILE), 0, CONE_RAMP / 2 - .08, 0).rotation.x = slope;
+    for (const side of [-1.9, 1.9]) box(inner, frame, .14, CONE_RAMP, TILE - .1, side, CONE_RAMP / 4, 0).scale.y = .12;
   } else if (holes && piece.type !== 'wall') {
     // Chão / escada / cone editados: uma laje por quadrado que sobra.
     group.rotation.y = -piece.turn * Math.PI / 2;
@@ -138,7 +146,13 @@ function structure(piece, preview) {
       if (holes >> (r * 3 + c) & 1) continue;
       const px = (c - 1) * third, pz = (r - 1) * third;
       if (piece.type === 'floor') box(group, material, third - .04, .14, third - .04, px, .11, pz);
-      else if (piece.type === 'ramp') box(group, material, third - .04, .16, third / Math.cos(slope) + .02, px, (TILE / 2 - pz) / TILE * RISE - .08, pz).rotation.x = slope;
+            else if (piece.type === 'ramp') {
+        // Cada quadrado da escada tem 4 degraus (a escada inteira tem 12).
+        for (let k = 0; k < 4; k++) {
+          const i = 11 - 4 * r - k;
+          box(group, material, third - .04, .16, TILE / 12 + .02, px, (i + 1) * RISE / 12 - .08, TILE / 2 - (i + .5) * TILE / 12);
+        }
+      }
       else box(group, material, third - .04, .16, third - .04, px, (r === 1 && c === 1 ? 1.1 : (1 - Math.max(Math.abs(px), Math.abs(pz)) / (TILE / 2)) * CONE_RISE) - .08, pz);
     }
   } else if (piece.type === 'floor') {
@@ -148,7 +162,7 @@ function structure(piece, preview) {
   } else if (piece.type === 'ramp') {
     // Stairs: treads climbing towards local -Z (the direction the builder faced).
     group.rotation.y = -piece.turn * Math.PI / 2;
-    const steps = 6;
+    const steps = 12;
     for (let index = 0; index < steps; index++) {
       const top = (index + 1) * RISE / steps, depth = TILE / steps;
       box(group, face, 3.6, .16, depth + .04, 0, top - .08, TILE / 2 - (index + .5) * depth);
