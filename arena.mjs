@@ -503,14 +503,14 @@ export function createGame({ onExit, onElimination }) {
          editAimed = tool === 'edit' ? editAim(pieces) : null;
         preview = tool === 'edit' ? null : nextPiece(pieces, enemies);
         if (tool !== 'edit');       
-        const aim = tool === 'edit' ? editPick(pieces) : null;
+       const aim = tool === 'edit' ? editPick(pieces) : null;
         editAimed = edit ? null : aim;
         preview = tool === 'edit' ? null : nextPiece(pieces, enemies);
         if (tool === 'edit') {
           if (edit) updateEdit(aim);
           else if (aim && trigger) openEdit(aim);
-        } else if (isBuild(tool)) {s
-          // Click to place, hold to keep building (turbo build).
+        } else if (isBuild(tool)) {
+          // Clique para pôr, mantém o clique para construir sem parar.
           if (preview && (trigger || (firing && time >= buildAt))) {
             addPiece(localPieces, preview, pieces);
             buildAt = time + .1;
