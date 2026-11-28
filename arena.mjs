@@ -250,7 +250,7 @@ export function createGame({ onExit, onElimination }) {
   }
   function updateEdit(aim) {
     if (localPieces.get(pieceKey(edit.piece)) !== edit.piece) { closeEdit(false); return; }
-     // Podes andar enquanto editas, mas se te afastares demasiado a edição cancela.
+        // Podes andar enquanto editas, mas se te afastares demasiado a edição cancela.
     const [px, pz] = pieceCenter(edit.piece);
     if (Math.hypot(px - player.x, pz - player.z) > 9) { closeEdit(false); return; }
     edit.hover = aim && aim.piece === edit.piece ? aim.bit : -1;
