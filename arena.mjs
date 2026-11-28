@@ -500,9 +500,6 @@ export function createGame({ onExit, onElimination }) {
         const speed = (keys.has(binds.sprint) ? 8.4 : 6.1) * (player.using ? .5 : 1) * dt / Math.max(1, Math.hypot(right, forward));
         move(player, (right * Math.cos(player.yaw) + forward * Math.sin(player.yaw)) * speed,
           (right * Math.sin(player.yaw) - forward * Math.cos(player.yaw)) * speed, jump, dt, pieces);
-         editAimed = tool === 'edit' ? editAim(pieces) : null;
-        preview = tool === 'edit' ? null : nextPiece(pieces, enemies);
-        if (tool !== 'edit');       
        const aim = tool === 'edit' ? editPick(pieces) : null;
         editAimed = edit ? null : aim;
         preview = tool === 'edit' ? null : nextPiece(pieces, enemies);
@@ -518,6 +515,8 @@ export function createGame({ onExit, onElimination }) {
           }
         } else updateWeapon(pieces, enemies);
       } else {
+        if (edit) closeEdit(false);
+        editAimed = null;
         player.dead -= dt;
         if (player.dead <= 0) { respawn(player); choose(tool); }
                 if (edit) closeEdit(false);
